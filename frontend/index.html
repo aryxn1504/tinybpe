@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>TinyBPE — Rust cdylib + Python Tokenizer</title>
+  <style>
+    :root {
+      --bg: #000000; --panel: #0a0a0c; --panel2: #121216;
+      --ink: #fafafa; --muted: #a1a1aa; --line: #27272a;
+      --accent: #2ef2c8; --blue: #60a5fa; --amber: #fbbf24;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .wrap { width: min(1180px, calc(100% - 40px)); margin: 0 auto; padding: 24px 0 54px; }
+    header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding-bottom: 18px; border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; border: 1px solid var(--accent); color: var(--accent); font-weight: 700; font-size: 13px; background: #07211c; }
+    h1 { font-size: 20px; margin: 0; letter-spacing: -.03em; }
+    .sub { font-size: 12px; color: var(--muted); }
+    .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+    .pill { padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); font-size: 11px; color: var(--muted); }
+    .pill b { color: var(--accent); }
+    .grid { display: grid; grid-template-columns: 1.15fr .85fr; gap: 18px; align-items: start; }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 18px; }
+    .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .12em; color: var(--accent); margin: 0 0 12px; }
+    .btn { border: 1px solid var(--line); background: var(--panel2); color: var(--ink); border-radius: 8px; padding: 8px 13px; font: 600 12.5px/1 inherit; cursor: pointer; }
+    .btn.primary { background: var(--accent); color: #000; border-color: transparent; }
+    textarea { width: 100%; min-height: 80px; background: var(--panel2); color: var(--ink); border: 1px solid var(--line); border-radius: 9px; padding: 10px; font: inherit; resize: vertical; }
+    .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 10px; }
+    .chip { padding: 3px 7px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel2); font-size: 11.5px; }
+    .kv { display: flex; justify-content: space-between; padding: 7px 10px; border-radius: 7px; background: var(--panel2); border: 1px solid var(--line); font-size: 12.5px; margin-top: 6px; }
+    .kv b { color: var(--accent); }
+    .hint { font-size: 12px; color: var(--muted); }
+    @media (max-width: 920px) { .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <div class="logo mono">TB</div>
+        <div>
+          <h1>TinyBPE</h1>
+          <div class="sub">Byte-Pair Encoding Tokenizer · Native Rust cdylib + Python Parity Benchmark</div>
+        </div>
+      </div>
+      <div class="pills mono">
+        <span class="pill">rust cdylib: <b id="pRust">-</b></span>
+        <span class="pill">vocab: <b id="pVocab">-</b></span>
+        <span class="pill">speedup: <b id="pSpeed">-</b></span>
+      </div>
+    </header>
+
+    <div class="grid">
+      <div class="card">
+        <h2 class="mono">01 / Live BPE Tokenization Playground</h2>
+        <textarea id="txtBox">def hybrid_rag_search(query, vector_index): return rerank_with_citations(query)</textarea>
+        <div style="display:flex;gap:8px;margin-top:10px;align-items:center;">
+          <button class="btn primary" onclick="encodeText()">Tokenize</button>
+          <span class="hint mono" id="encMeta">-</span>
+        </div>
+        <div class="chips mono" id="chipBox"></div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <h2 class="mono" style="margin:0;">02 / Rust vs. Python Throughput</h2>
+          <button class="btn primary" onclick="runBench()">Run Benchmark</button>
+        </div>
+        <div id="benchBox" class="hint">Benchmarking...</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const PALETTE = ['#2ef2c833', '#60a5fa33', '#fbbf2433', '#a78bfa33'];
+
+    async function encodeText() {
+      const r = await fetch('/api/encode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: $('txtBox').value })
+      });
+      const d = await r.json();
+      $('encMeta').textContent = `${d.bytes}B → ${d.token_count} tokens (${d.compression_ratio}x) · parity:${d.parity_exact} · lossless:${d.lossless_roundtrip}`;
+      $('chipBox').innerHTML = d.tokens.map((t, i) =>
+        `<span class="chip" style="background:${PALETTE[i % PALETTE.length]};" title="id:${t.id}">${t.text.replace(/ /g, '·')} <small style="color:var(--muted);">#${t.id}</small></span>`
+      ).join('');
+    }
+
+    async function runBench() {
+      const r = await fetch('/api/benchmark', { method: 'POST' });
+      const b = await r.json();
+      $('pRust').textContent = b.rust_available ? 'active' : 'fallback';
+      $('pVocab').textContent = b.vocab_size;
+      $('pSpeed').textContent = `${b.speedup_x}x`;
+      $('benchBox').innerHTML = `
+        <div class="kv"><span>Payload Size</span><b class="mono">${(b.bytes / 1024).toFixed(1)} KB (${b.token_count} tokens)</b></div>
+        <div class="kv"><span>Pure Python BPE</span><b class="mono">${b.python_ms} ms (${b.python_mb_s} MB/s)</b></div>
+        <div class="kv"><span>Native Rust cdylib</span><b class="mono">${b.rust_ms} ms (${b.rust_mb_s} MB/s)</b></div>
+        <div class="kv"><span>Speedup &amp; Parity</span><b class="mono">${b.speedup_x}x · parity=${b.parity_exact}</b></div>
+      `;
+    }
+
+    encodeText();
+    runBench();
+  </script>
+</body>
+</html>
